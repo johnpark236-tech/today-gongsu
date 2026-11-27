@@ -16,7 +16,7 @@
     <link rel="manifest" href="./manifest.webmanifest?v=4" />
     <link rel="icon" type="image/svg+xml" href="./icons/app-icon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
-    <link rel="stylesheet" href="./styles.css?v=12" />
+    <link rel="stylesheet" href="./styles.css?v=13" />
   </head>
   <body class="locked">
     <section class="auth-screen" id="authScreen" aria-labelledby="authTitle">
@@ -176,7 +176,7 @@
           <button type="button" data-ot-target="#otInput" data-ot-step="0.5" aria-label="잔업 30분 늘리기">+</button>
         </div>
         <p class="ot-preview" id="otPreview"></p>
-        <label class="field-label" for="siteInput">현장</label>
+        <label class="field-label" for="siteInput">현장 <small class="site-hint" id="sitePrevHint"></small></label>
         <select id="siteInput"></select>
         <label class="field-label" for="memoInput">메모</label>
         <input id="memoInput" type="text" placeholder="작업 내용이나 특이사항" maxlength="60" />
@@ -335,6 +335,6 @@
 
     <input type="file" id="backupFile" accept="application/json,.json" hidden />
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="./app.js?v=12"></script>
+    <script src="./app.js?v=13"></script>
   </body>
 </html>

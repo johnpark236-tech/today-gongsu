@@ -89,6 +89,12 @@ const withholding = (amount) => {
 };
 const withholdingOf = (list) => withholding(list.reduce((sum, r) => sum + payOf(r), 0));
 const fmtHours = (h) => `${Number.isInteger(h) ? h : h.toFixed(1)}시간`;
+// 새 기록의 현장 기본값: 그 근무자의 바로 전 근무일 현장 (없으면 다른 근무자의 바로 전 기록)
+const previousSite = (date, worker) => {
+  const before = records.filter((r) => r.date < date && r.site && sites.some((x) => x.name === r.site));
+  const pick = (list) => list.sort((a, b) => b.date.localeCompare(a.date))[0]?.site;
+  return pick(before.filter((r) => r.worker === worker)) || pick(before) || null;
+};
 const findRecord = (date, worker) => records.find((item) => item.date === date && item.worker === worker);
 const visibleRecords = () => (currentWorker === "all" ? records : records.filter((item) => item.worker === currentWorker));
 const monthPrefix = () => `${viewDate.getFullYear()}-${String(viewDate.getMonth() + 1).padStart(2, "0")}`;
@@ -258,7 +264,9 @@ function loadWorkForm() {
   $("#dialogEyebrow").textContent = editing ? "기록 수정" : "공수 기록";
   $("#saveRecordButton").textContent = editing ? "수정 저장" : "기록 저장";
   $("#deleteRecordButton").hidden = !editing;
-  fillSelect($("#siteInput"), sites, record?.site || sites[0]?.name);
+  const prevSite = record ? null : previousSite(key, worker);
+  fillSelect($("#siteInput"), sites, record?.site || prevSite || sites[0]?.name);
+  $("#sitePrevHint").textContent = prevSite ? "전날 현장 자동 입력" : "";
   $("#memoInput").value = record?.memo || "";
   $("#otInput").value = String(record?.ot || 0);
   const work = record?.work || 1;
@@ -1036,7 +1044,7 @@ function openBulkDialog() {
   $("#bulkWorkerInput").value = worker;
   $("#bulkDates").textContent = dates.map((d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`).join(", ");
   $("#bulkDialogCount").textContent = `${dates.length}일`;
-  fillSelect($("#bulkSiteInput"), sites, sites[0]?.name);
+  fillSelect($("#bulkSiteInput"), sites, previousSite(dates[0], worker) || sites[0]?.name);
   $("#bulkMemoInput").value = "";
   document.querySelectorAll('input[name="bulkWork"]').forEach((input) => { input.checked = input.value === "1"; });
   $("#bulkOtInput").value = "0";
