@@ -11,6 +11,8 @@ let viewDate = new Date(today.getFullYear(), today.getMonth(), 1);
 // 새 근무자를 추가할 때 기본으로 들어가는 1공수 단가
 let dailyRate = Number(localStorage.getItem(DAILY_RATE_KEY)) || 200000;
 let hideMoney = false;
+// 근로자 공유 링크로 연 "보기 전용" 상태 (sync.js 에서 켬)
+let viewMode = false;
 // 일괄 수정 모드 상태 (선택한 날짜들)
 const bulk = { active: false, dates: new Set() };
 let installPrompt = null;
@@ -63,6 +65,7 @@ const defaultOtRate = (rate) => Math.round(((Number(rate) || dailyRate) / 8) * 1
 workers.forEach((w) => { if (w.otRate == null || Number.isNaN(Number(w.otRate))) w.otRate = defaultOtRate(w.rate); });
 
 let currentWorker = localStorage.getItem(CURRENT_WORKER_KEY) || "all";
+// resetSeen 은 아래 함수 정의 뒤에서 한 번 실행
 if (currentWorker !== "all" && !workers.some((w) => w.id === currentWorker)) currentWorker = "all";
 
 const $ = (selector) => document.querySelector(selector);
@@ -72,16 +75,47 @@ const dateKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).p
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 const SAVED_AT_KEY = "maeil-saved-at";
 const markSaved = () => localStorage.setItem(SAVED_AT_KEY, new Date().toISOString());
-const saveRecords = () => { localStorage.setItem(RECORDS_KEY, JSON.stringify(records)); markSaved(); };
-const saveWorkers = () => { localStorage.setItem(WORKERS_KEY, JSON.stringify(workers)); markSaved(); };
-const saveSites = () => { localStorage.setItem(SITES_KEY, JSON.stringify(sites)); markSaved(); };
+
+// ── 변경 기록 (클라우드 동기화용) ──
+// 기록·근무자·현장마다 마지막으로 바뀐 시각(u)을 남기고, 지운 것은 deleted 에 시각을 남겨
+// 여러 휴대폰의 기록을 합칠 때 더 최근 것이 이기도록 합니다.
+const DELETED_KEY = "maeil-deleted";
+let deleted = loadJson(DELETED_KEY, {}) || {};
+const recKey = (r) => `r:${r.date}|${r.worker}`;
+const workerKey = (w) => `w:${w.id}`;
+const siteKey = (x) => `s:${x.name}`;
+const sigOf = (item) => { const { u, ...rest } = item; return JSON.stringify(rest); };
+const seen = { r: new Map(), w: new Map(), s: new Map() };
+function resetSeen() {
+  seen.r = new Map(records.map((x) => [recKey(x), sigOf(x)]));
+  seen.w = new Map(workers.map((x) => [workerKey(x), sigOf(x)]));
+  seen.s = new Map(sites.map((x) => [siteKey(x), sigOf(x)]));
+}
+function stampChanges(kind, list, keyFn) {
+  const now = Date.now();
+  const prev = seen[kind];
+  const next = new Map();
+  list.forEach((item) => {
+    const key = keyFn(item);
+    const sig = sigOf(item);
+    item.u = prev.get(key) === sig ? (item.u || 1) : now;
+    next.set(key, sig);
+    if (deleted[key]) delete deleted[key];
+  });
+  prev.forEach((_, key) => { if (!next.has(key)) deleted[key] = now; });
+  seen[kind] = next;
+  localStorage.setItem(DELETED_KEY, JSON.stringify(deleted));
+}
+const dataSaved = () => { markSaved(); if (typeof onDataSaved === "function") onDataSaved(); };
+const saveRecords = () => { if (viewMode) return; stampChanges("r", records, recKey); localStorage.setItem(RECORDS_KEY, JSON.stringify(records)); dataSaved(); };
+const saveWorkers = () => { if (viewMode) return; stampChanges("w", workers, workerKey); localStorage.setItem(WORKERS_KEY, JSON.stringify(workers)); dataSaved(); };
+const saveSites = () => { if (viewMode) return; stampChanges("s", sites, siteKey); localStorage.setItem(SITES_KEY, JSON.stringify(sites)); dataSaved(); };
 const koreanDate = (date) => new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "long" }).format(date);
 const workerById = (id) => workers.find((w) => w.id === id);
 const workerName = (id) => workerById(id)?.name || "근무자";
 const rateOf = (record) => workerById(record.worker)?.rate ?? dailyRate;
 const otRateOf = (record) => workerById(record.worker)?.otRate ?? defaultOtRate(rateOf(record));
 const payOf = (record) => Number(record.work) * rateOf(record) + (Number(record.ot) || 0) * otRateOf(record);
-// 3.3% 원천징수: 소득세 3% + 지방소득세(소득세의 10%), 각각 10원 미만 버림
 // 3.3% 공제: 총액 × 3.3% (원 미만 버림), 남은 금액 = 총액 − 공제액
 const withholding = (amount) => {
   const tax = Math.floor(Math.round(amount * 33) / 1000);
@@ -100,6 +134,7 @@ const previousSite = (date, worker) => {
   const pick = (list) => list.sort((a, b) => b.date.localeCompare(a.date))[0]?.site;
   return pick(before.filter((r) => r.worker === worker)) || pick(before) || null;
 };
+resetSeen();
 const findRecord = (date, worker) => records.find((item) => item.date === date && item.worker === worker);
 const visibleRecords = () => (currentWorker === "all" ? records : records.filter((item) => item.worker === currentWorker));
 const monthPrefix = () => `${viewDate.getFullYear()}-${String(viewDate.getMonth() + 1).padStart(2, "0")}`;
@@ -223,7 +258,7 @@ function renderRecent(showAll = false) {
     row.className = "record-item";
     row.innerHTML = `
       <span class="record-date"><strong>${date.getDate()}</strong><span>${new Intl.DateTimeFormat("ko-KR", { weekday: "short" }).format(date)}</span></span>
-      <span class="record-info"><strong><em class="record-worker">${escapeHtml(workerName(item.worker))}</em>${escapeHtml(item.site)}</strong><span>${escapeHtml(item.memo) || "메모 없음"}</span></span>
+      <span class="record-info"><strong><em class="record-worker">${escapeHtml(workerName(item.worker))}</em>${escapeHtml(item.site)}</strong><span>${[item.in ? `${item.in}~${item.out || ""}` : "", escapeHtml(item.memo)].filter(Boolean).join(" · ") || "메모 없음"}</span></span>
       <span class="record-work"><strong>${item.work.toFixed(1)} 공수</strong>${item.ot ? `<em class="record-ot">잔업 ${fmtHours(item.ot)}</em>` : ""}<span>${hideMoney ? "금액 숨김" : formatWon(payOf(item))}</span></span>
       <span class="record-actions">
         <button class="record-edit" type="button" aria-label="${koreanDate(date)} 기록 수정">수정</button>
@@ -248,6 +283,7 @@ function fillSelect(select, list, selected) {
 }
 
 function openWorkDialog(date, workerId) {
+  if (viewMode) { if (typeof showDayDetail === "function") showDayDetail(date); return; }
   const key = dateKey(date);
   let worker = workerId || (currentWorker !== "all" ? currentWorker : null);
   if (!worker) worker = (workers.find((w) => !findRecord(key, w.id)) || workers[0]).id;
@@ -276,6 +312,9 @@ function loadWorkForm() {
   const prevOt = record ? 0 : previousOt(key, worker);
   $("#otInput").value = String(record ? record.ot || 0 : prevOt);
   $("#otPrevHint").textContent = prevOt ? "전날 잔업 자동 입력" : "";
+  $("#inInput").value = record?.in || "";
+  $("#outInput").value = record?.out || "";
+  $("#timeHint").textContent = "";
   const work = record?.work || 1;
   document.querySelectorAll('input[name="work"]').forEach((input) => { input.checked = Number(input.value) === work; });
   updateDayPay();
@@ -315,6 +354,8 @@ async function saveRecord(event) {
     site: $("#siteInput").value,
     memo: $("#memoInput").value.trim()
   };
+  if ($("#inInput").value) next.in = $("#inInput").value;
+  if ($("#outInput").value) next.out = $("#outInput").value;
   const index = records.findIndex((item) => item.date === date && item.worker === worker);
   if (index >= 0) {
     records[index] = next;
@@ -559,6 +600,7 @@ function refreshOpenPanel() {
 
 function openPanel(page) {
   currentPanel = page;
+  if (page === "tax") { renderTaxPanel(); if (!$("#panelDialog").open) $("#panelDialog").showModal(); return; }
   const panel = $("#panelContent");
   const monthLabel = `${viewDate.getMonth() + 1}월`;
   if (page === "payroll") {
@@ -571,13 +613,16 @@ function openPanel(page) {
       const t = mine.reduce((s, r) => s + r.work, 0);
       const otH = mine.reduce((s, r) => s + (r.ot || 0), 0);
       const otDays = new Set(mine.filter((r) => r.ot > 0).map((r) => r.date)).size;
-      return `<div class="panel-card"><div><strong>${escapeHtml(w.name)}</strong><span>${t.toFixed(1)} 공수 × ${formatWon(w.rate)}</span>${otH ? `<span class="ot-line">잔업 ${otDays}일 ${fmtHours(otH)} × ${formatWon(w.otRate)} = ${formatWon(otH * w.otRate)}</span>` : ""}</div><b>${formatWon(t * w.rate + otH * w.otRate)}</b>${taxRows(t * w.rate + otH * w.otRate)}</div>`;
+      return `<div class="panel-card"><div><strong>${escapeHtml(w.name)}</strong><span>${t.toFixed(1)} 공수 × ${formatWon(w.rate)}</span>${otH ? `<span class="ot-line">잔업 ${otDays}일 ${fmtHours(otH)} × ${formatWon(w.otRate)} = ${formatWon(otH * w.otRate)}</span>` : ""}</div><b>${formatWon(t * w.rate + otH * w.otRate)}</b>${taxRows(t * w.rate + otH * w.otRate)}${mine.length ? `<button type="button" class="doc-button" data-doc-worker="${w.id}">노임명세서·서명 PDF</button>` : ""}</div>`;
     }).join("");
     const total = monthRecords.reduce((s, r) => s + payOf(r), 0);
     panel.innerHTML = `<div class="panel-stack">${rows}
       <div class="panel-card total"><div><strong>${shown.length > 1 ? "전체 합계" : "합계"}</strong><span>총액 × 3.3% = 공제액 · 총액 − 공제액 = 남은 금액</span></div><b>${formatWon(total)}</b>${taxRows(total)}</div>
       <p class="storage-note">실제 지급액은 현장 정산에 따라 달라질 수 있어요.</p>
+      <button type="button" class="add-row" id="payrollTax">${viewDate.getFullYear()}년 연간 소득·5월 종합소득세 보기</button>
     </div>`;
+    panel.querySelectorAll("[data-doc-worker]").forEach((b) => b.addEventListener("click", () => openStatement(b.dataset.docWorker, monthPrefix())));
+    $("#payrollTax").addEventListener("click", () => openPanel("tax"));
   } else if (page === "sites") {
     $("#panelEyebrow").textContent = "작업 현장";
     $("#panelTitle").textContent = "현장 관리";
@@ -599,6 +644,8 @@ function openPanel(page) {
       ${sites.map((s, index) => `<button type="button" class="panel-card panel-edit" data-site-index="${index}"><div><strong>${escapeHtml(s.name)}</strong><span>${escapeHtml(s.area) || "위치 미입력"}</span></div><b class="edit-chip">수정</b></button>`).join("")}
       <button type="button" class="add-row" id="settingsAddSite">+ 작업 현장 추가</button>
 
+      ${typeof settingsExtraHtml === "function" ? settingsExtraHtml() : ""}
+
       <h3 class="settings-heading">기록 보관</h3>
       <div class="panel-card storage-card"><div><strong>${isKakaoInApp() ? "카카오톡 안에 저장 중 (지워질 수 있음)" : isInstalled() ? "홈 화면 앱에 저장 중" : "이 브라우저에 저장 중"}</strong><span>${records.length}건 · 마지막 백업 ${localStorage.getItem(BACKUP_AT_KEY) ? new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric" }).format(new Date(localStorage.getItem(BACKUP_AT_KEY))) : "없음"}${storagePersisted ? " · 영구 저장 켜짐" : ""}</span></div></div>
       <div class="storage-actions">
@@ -619,6 +666,7 @@ function openPanel(page) {
     $("#backupSave").addEventListener("click", downloadBackup);
     $("#backupLoad").addEventListener("click", () => $("#backupFile").click());
     $("#settingsMove")?.addEventListener("click", () => openInChromeWithData());
+    if (typeof bindSettingsExtra === "function") bindSettingsExtra(panel);
     $("#saveRate").addEventListener("click", () => {
       dailyRate = Math.max(0, Number($("#rateInput").value.replace(/[^0-9]/g, "")) || 0);
       localStorage.setItem(DAILY_RATE_KEY, String(dailyRate));
@@ -691,7 +739,7 @@ function snapshot() {
     app: "maeil-gongsu", v: 1, at: new Date().toISOString(), rate: dailyRate,
     workers: workers.map(({ id, name, rate, otRate }) => ({ id, name, rate, otRate })),
     sites: sites.map(({ name, area }) => ({ name, area: area || "" })),
-    records: records.map((r) => [r.date, r.worker, r.work, r.site, r.memo || "", r.ot || 0])
+    records: records.map((r) => [r.date, r.worker, r.work, r.site, r.memo || "", r.ot || 0, r.in || "", r.out || ""])
   };
 }
 
@@ -724,11 +772,14 @@ function mergeData(data) {
     idMap[w.id] = mine.id;
   });
   (data.sites || []).forEach((site) => { if (site?.name && !sites.some((x) => x.name === site.name)) sites.push({ name: String(site.name), area: String(site.area || "") }); });
-  data.records.forEach(([date, wid, work, site, memo, ot]) => {
+  data.records.forEach(([date, wid, work, site, memo, ot, tin, tout]) => {
     const worker = idMap[wid] || workers[0].id;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number(work)) return;
     if (findRecord(date, worker)) { kept += 1; return; }
-    records.push({ date, worker, work: Number(work), site: String(site || ""), memo: String(memo || ""), ot: Number(ot) || 0 });
+    const rec = { date, worker, work: Number(work), site: String(site || ""), memo: String(memo || ""), ot: Number(ot) || 0 };
+    if (tin) rec.in = String(tin);
+    if (tout) rec.out = String(tout);
+    records.push(rec);
     if (site && !sites.some((x) => x.name === site)) sites.push({ name: String(site), area: "" });
     added += 1;
   });
@@ -944,7 +995,8 @@ function stepBack() {
   for (const id of ["#itemDialog", "#bulkDialog", "#workDialog"]) {
     if ($(id).open) { closeWithSaveCheck(id); return true; }
   }
-  for (const id of ["#installDialog", "#panelDialog", "#menuDialog"]) {
+  if ($("#signDialog").open) { $("#signDialog").close(); return true; }
+  for (const id of ["#syncDialog", "#docDialog", "#installDialog", "#panelDialog", "#menuDialog"]) {
     if ($(id).open) { $(id).close(); return true; }
   }
   if (document.body.classList.contains("locked")) return false;
@@ -1157,6 +1209,7 @@ async function closeWithSaveCheck(id) {
 
 // 종료 전에 휴대폰에 실제로 저장됐는지 다시 읽어서 확인 (안 맞으면 다시 저장)
 function verifySaved() {
+  if (viewMode) return true;
   try {
     const pairs = [[RECORDS_KEY, records], [WORKERS_KEY, workers], [SITES_KEY, sites]];
     pairs.forEach(([key, value]) => { const json = JSON.stringify(value); if (localStorage.getItem(key) !== json) { localStorage.setItem(key, json); markSaved(); } });
