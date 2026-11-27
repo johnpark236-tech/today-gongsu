@@ -168,7 +168,7 @@
             <label><input type="radio" name="work" value="2" /><span>2.0</span></label>
           </div>
         </fieldset>
-        <label class="field-label" for="otInput">잔업 <small>(시간, 0.5 단위)</small></label>
+        <label class="field-label" for="otInput">잔업 <small>(시간, 0.5 단위)</small> <small class="site-hint" id="otPrevHint"></small></label>
         <div class="ot-stepper">
           <button type="button" data-ot-target="#otInput" data-ot-step="-0.5" aria-label="잔업 30분 줄이기">−</button>
           <input id="otInput" type="text" inputmode="decimal" value="0" aria-label="잔업 시간" />
@@ -335,6 +335,6 @@
 
     <input type="file" id="backupFile" accept="application/json,.json" hidden />
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="./app.js?v=13"></script>
+    <script src="./app.js?v=14"></script>
   </body>
 </html>

@@ -89,6 +89,11 @@ const withholding = (amount) => {
 };
 const withholdingOf = (list) => withholding(list.reduce((sum, r) => sum + payOf(r), 0));
 const fmtHours = (h) => `${Number.isInteger(h) ? h : h.toFixed(1)}시간`;
+// 새 기록의 잔업 기본값: 그 근무자의 바로 전 근무일 잔업 시간 (없으면 0)
+const previousOt = (date, worker) => {
+  const prev = records.filter((r) => r.date < date && r.worker === worker).sort((a, b) => b.date.localeCompare(a.date))[0];
+  return prev ? Number(prev.ot) || 0 : 0;
+};
 // 새 기록의 현장 기본값: 그 근무자의 바로 전 근무일 현장 (없으면 다른 근무자의 바로 전 기록)
 const previousSite = (date, worker) => {
   const before = records.filter((r) => r.date < date && r.site && sites.some((x) => x.name === r.site));
@@ -268,7 +273,9 @@ function loadWorkForm() {
   fillSelect($("#siteInput"), sites, record?.site || prevSite || sites[0]?.name);
   $("#sitePrevHint").textContent = prevSite ? "전날 현장 자동 입력" : "";
   $("#memoInput").value = record?.memo || "";
-  $("#otInput").value = String(record?.ot || 0);
+  const prevOt = record ? 0 : previousOt(key, worker);
+  $("#otInput").value = String(record ? record.ot || 0 : prevOt);
+  $("#otPrevHint").textContent = prevOt ? "전날 잔업 자동 입력" : "";
   const work = record?.work || 1;
   document.querySelectorAll('input[name="work"]').forEach((input) => { input.checked = Number(input.value) === work; });
   updateDayPay();
@@ -1047,7 +1054,7 @@ function openBulkDialog() {
   fillSelect($("#bulkSiteInput"), sites, previousSite(dates[0], worker) || sites[0]?.name);
   $("#bulkMemoInput").value = "";
   document.querySelectorAll('input[name="bulkWork"]').forEach((input) => { input.checked = input.value === "1"; });
-  $("#bulkOtInput").value = "0";
+  $("#bulkOtInput").value = String(previousOt(dates[0], worker));
   updateBulkPreview();
   $("#bulkDialog").showModal();
   markClean("#bulkDialog");
