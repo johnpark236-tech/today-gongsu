@@ -279,16 +279,16 @@ function renderSyncChip() {
   const chip = $("#syncChip");
   if (!chip) return;
   if (viewMode) { chip.hidden = true; return; }
-  if (!isSyncConnected()) { chip.hidden = false; chip.className = "sync-chip off"; chip.textContent = "☁ 클라우드 저장 꺼짐 · 켜기"; return; }
+  if (!isSyncConnected()) { chip.hidden = false; chip.className = "sync-chip off"; chip.textContent = "☁ 저장 켜기"; return; }
   chip.hidden = false;
   const when = syncCfg.lastSync ? new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit" }).format(new Date(syncCfg.lastSync)) : "";
   const label = {
     busy: "☁ 동기화 중…",
-    ok: `☁ ${backend().name}에 저장됨 ${when}`,
-    login: "☁ 구글 드라이브 다시 연결하기",
-    offline: `☁ 인터넷 연결 대기 중${when ? ` · 마지막 ${when}` : ""}`,
-    error: `☁ 동기화 실패 · 눌러서 다시 시도`,
-    off: `☁ ${backend().name} 연결됨${when ? ` · ${when}` : ""}`
+    ok: `☁ 저장됨 ${when}`,
+    login: "☁ 다시 연결",
+    offline: "☁ 연결 대기",
+    error: "☁ 저장 실패 · 재시도",
+    off: `☁ 연결됨 ${when}`
   }[syncState.status];
   chip.className = `sync-chip ${syncState.status}`;
   chip.textContent = label;

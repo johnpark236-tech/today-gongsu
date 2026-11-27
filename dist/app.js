@@ -199,7 +199,9 @@ function renderCalendar() {
   calendar.innerHTML = "";
   const visible = visibleRecords();
 
-  for (let i = 0; i < 42; i += 1) {
+  // 그 달에 필요한 주(4~6줄)만 그려서 한 화면에 들어가게
+  const cells = Math.ceil((start.getDay() + new Date(year, month + 1, 0).getDate()) / 7) * 7;
+  for (let i = 0; i < cells; i += 1) {
     const date = new Date(gridStart);
     date.setDate(gridStart.getDate() + i);
     const key = dateKey(date);

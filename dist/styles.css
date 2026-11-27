@@ -515,3 +515,56 @@ body.view-mode .auth-screen { display: none; }
 input[type="time"], #syncTokenInput { width: 100%; height: 49px; margin-bottom: 18px; border: 1px solid #dce3dd; background: white; color: var(--ink); border-radius: 12px; padding: 0 13px; outline: none; box-sizing: border-box; font: inherit; }
 body.view-mode .worker-tab[data-worker="all"] { display: none; }
 .pin-dialog .dialog-actions .ghost-button { width: auto; min-width: 92px; padding: 0 14px; white-space: nowrap; }
+
+/* ── 한 화면 구성: 총액 · 출퇴근 · 달력이 휴대폰 한 화면에 ── */
+.topbar { height: 52px; min-height: calc(52px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 10px 0; }
+.brand { font-size: 1.1rem; }
+.icon-btn { width: 40px; height: 40px; }
+.summary { padding: 10px 18px 10px; }
+.summary .eyebrow { margin-bottom: 2px; font-size: .68rem; }
+.summary h1 { font-size: clamp(1.7rem, 7.6vw, 2.2rem); line-height: 1.1; }
+.summary h1 small { font-size: .85rem; }
+.net-line { margin-top: 2px; font-size: .72rem; }
+.summary-top { align-items: flex-start; gap: 8px; }
+.summary-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.privacy-button { width: 34px; height: 34px; }
+.privacy-button svg { width: 17px; }
+.sync-chip { margin: 0; padding: 3px 8px; font-size: .62rem; white-space: nowrap; }
+.summary-grid { margin-top: 8px; padding-top: 7px; }
+.summary-grid div { padding-left: 10px; gap: 0; }
+.summary-grid strong { font-size: .92rem; }
+.summary-grid span { font-size: .64rem; }
+.clock-card { margin: 8px 12px 0; padding: 7px 8px 7px 14px; border-radius: 14px; gap: 10px; box-shadow: none; }
+.clock-info { gap: 4px; }
+.clock-info select { height: 28px; font-size: .74rem; padding: 0 8px; }
+.clock-status strong { font-size: .8rem; }
+.clock-status span { font-size: .66rem; margin-top: 0; }
+.clock-button { width: 68px; height: 40px; border-radius: 12px; font-size: .92rem; }
+.worker-tabs { margin: 8px 12px 0; gap: 6px; padding: 0; }
+.worker-tab { height: 30px; padding: 0 12px; border-radius: 15px; font-size: .74rem; }
+.calendar-card { margin: 8px 8px 0; padding: 6px 6px 10px; border-radius: 18px; }
+.month-controls { grid-template-columns: 34px 1fr 34px; margin-bottom: 0; }
+.month-arrow { width: 34px; height: 32px; }
+.month-title { font-size: .92rem; }
+.weekdays span { padding: 2px 0 3px; font-size: .64rem; }
+.calendar-day { height: 42px; padding: 2px 1px 1px; border-radius: 9px; }
+.day-number { width: 21px; height: 21px; font-size: .68rem; }
+.calendar-day .work-badge { margin-top: 1px; padding: 1px 3px; font-size: .55rem; line-height: 1.2; }
+.people-count { font-size: .5rem; margin-top: 0; }
+.legend-note { margin-top: 6px; }
+.bottom-nav { height: 70px; padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+.nav-item { padding: 4px 2px; gap: 2px; }
+.add-work { width: 52px; height: 52px; margin-top: -22px; }
+.app-shell { padding-bottom: 86px; }
+.view-banner, .storage-banner { margin: 8px 12px 0; padding: 10px 12px; }
+.clock-info { display: flex; align-items: center; gap: 8px; }
+.clock-info select { width: 96px; flex: none; }
+.clock-status { min-width: 0; }
+.clock-status strong, .clock-status span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calendar-day { height: 40px; }
+@media (max-height: 660px) {
+  .summary { padding-top: 6px; padding-bottom: 6px; }
+  .summary-grid { margin-top: 5px; padding-top: 5px; }
+  .calendar-day { height: 37px; }
+  .day-number { width: 19px; height: 19px; }
+}
