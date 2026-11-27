@@ -16,7 +16,7 @@
     <link rel="manifest" href="./manifest.webmanifest?v=4" />
     <link rel="icon" type="image/svg+xml" href="./icons/app-icon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
-    <link rel="stylesheet" href="./styles.css?v=9" />
+    <link rel="stylesheet" href="./styles.css?v=10" />
   </head>
   <body class="locked">
     <section class="auth-screen" id="authScreen" aria-labelledby="authTitle">
@@ -71,6 +71,7 @@
           <div class="summary-grid">
             <div><strong id="daysTotal">0일</strong><span>근무일</span></div>
             <div><strong id="workTotal">0.0</strong><span>총 공수</span></div>
+            <div class="ot-stat"><strong id="otHours">0시간</strong><span id="otDays">잔업 0일</span></div>
             <div><strong id="siteTotal">0곳</strong><span>현장</span></div>
           </div>
         </section>
@@ -98,7 +99,7 @@
             <span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span>
           </div>
           <div class="calendar" id="calendar"></div>
-          <p class="legend-note">달력의 숫자는 그날 예상 금액(원)이에요. 색은 공수를 뜻해요.</p>
+          <p class="legend-note">달력의 숫자는 그날 예상 금액(원)이에요. 색은 공수, <b class="ot-text">주황색 금액</b>은 잔업한 날이에요.</p>
           <button class="bulk-button" id="bulkButton" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="m15 17.5 2 2 4-4"/></svg>
             일괄 수정 <small>여러 날짜 한 번에 입력·수정·삭제</small>
@@ -109,6 +110,7 @@
             <span><i class="dot one-half"></i>1.5</span>
             <span><i class="dot two"></i>2.0</span>
             <span id="legendMulti" hidden><i class="dot multi"></i>여러 명</span>
+            <span><i class="dot ot"></i>잔업</span>
           </div>
         </section>
 
@@ -165,11 +167,19 @@
             <label><input type="radio" name="work" value="2" /><span>2.0</span></label>
           </div>
         </fieldset>
+        <label class="field-label" for="otInput">잔업 <small>(시간, 0.5 단위)</small></label>
+        <div class="ot-stepper">
+          <button type="button" data-ot-target="#otInput" data-ot-step="-0.5" aria-label="잔업 30분 줄이기">−</button>
+          <input id="otInput" type="text" inputmode="decimal" value="0" aria-label="잔업 시간" />
+          <span class="ot-unit">시간</span>
+          <button type="button" data-ot-target="#otInput" data-ot-step="0.5" aria-label="잔업 30분 늘리기">+</button>
+        </div>
+        <p class="ot-preview" id="otPreview"></p>
         <label class="field-label" for="siteInput">현장</label>
         <select id="siteInput"></select>
         <label class="field-label" for="memoInput">메모</label>
         <input id="memoInput" type="text" placeholder="작업 내용이나 특이사항" maxlength="60" />
-        <div class="pay-preview"><span>예상 일급</span><strong id="dayPay">200,000원</strong></div>
+        <div class="pay-preview"><span>예상 일급 (잔업 포함)</span><strong id="dayPay">200,000원</strong></div>
         <div class="dialog-actions">
           <button class="danger-button" id="deleteRecordButton" type="button" hidden>삭제</button>
           <button class="primary-button" id="saveRecordButton" value="default" type="submit">기록 저장</button>
@@ -268,6 +278,13 @@
             <label><input type="radio" name="bulkWork" value="2" /><span>2.0</span></label>
           </div>
         </fieldset>
+        <label class="field-label" for="bulkOtInput">잔업 <small>(시간, 0.5 단위)</small></label>
+        <div class="ot-stepper">
+          <button type="button" data-ot-target="#bulkOtInput" data-ot-step="-0.5" aria-label="잔업 30분 줄이기">−</button>
+          <input id="bulkOtInput" type="text" inputmode="decimal" value="0" aria-label="잔업 시간" />
+          <span class="ot-unit">시간</span>
+          <button type="button" data-ot-target="#bulkOtInput" data-ot-step="0.5" aria-label="잔업 30분 늘리기">+</button>
+        </div>
         <label class="field-label" for="bulkSiteInput">현장</label>
         <select id="bulkSiteInput"></select>
         <label class="field-label" for="bulkMemoInput">메모 <small>(비우면 기존 메모 유지)</small></label>
@@ -288,6 +305,10 @@
         <input id="itemNameInput" type="text" maxlength="30" autocomplete="off" />
         <label class="field-label" for="itemExtraInput" id="itemExtraLabel">1공수 단가 (원)</label>
         <input id="itemExtraInput" type="text" maxlength="40" autocomplete="off" />
+        <div id="itemOtField" hidden>
+          <label class="field-label" for="itemOtInput">잔업 1시간 단가 (원)</label>
+          <input id="itemOtInput" type="text" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="예: 32000" />
+        </div>
         <p class="auth-error" id="itemError" role="alert" aria-live="polite"></p>
         <div class="dialog-actions">
           <button class="danger-button" id="itemDelete" type="button" hidden>삭제</button>
@@ -313,6 +334,6 @@
 
     <input type="file" id="backupFile" accept="application/json,.json" hidden />
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="./app.js?v=9"></script>
+    <script src="./app.js?v=10"></script>
   </body>
 </html>

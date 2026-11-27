@@ -57,7 +57,10 @@ if (!localStorage.getItem(SAMPLE_PURGE_KEY)) {
   localStorage.setItem(SAMPLE_PURGE_KEY, "1");
 }
 // 예전 기록(근무자 정보 없음)은 첫 번째 근무자 기록으로 옮김
-records.forEach((item) => { if (!item.worker || !workers.some((w) => w.id === item.worker)) item.worker = workers[0].id; item.work = Number(item.work); });
+records.forEach((item) => { if (!item.worker || !workers.some((w) => w.id === item.worker)) item.worker = workers[0].id; item.work = Number(item.work); item.ot = Number(item.ot) || 0; });
+// 잔업 1시간 단가: 따로 정하지 않았으면 일당 ÷ 8시간 × 1.5배 (천 원 단위 반올림)
+const defaultOtRate = (rate) => Math.round(((Number(rate) || dailyRate) / 8) * 1.5 / 1000) * 1000;
+workers.forEach((w) => { if (w.otRate == null || Number.isNaN(Number(w.otRate))) w.otRate = defaultOtRate(w.rate); });
 
 let currentWorker = localStorage.getItem(CURRENT_WORKER_KEY) || "all";
 if (currentWorker !== "all" && !workers.some((w) => w.id === currentWorker)) currentWorker = "all";
@@ -76,7 +79,9 @@ const koreanDate = (date) => new Intl.DateTimeFormat("ko-KR", { month: "long", d
 const workerById = (id) => workers.find((w) => w.id === id);
 const workerName = (id) => workerById(id)?.name || "근무자";
 const rateOf = (record) => workerById(record.worker)?.rate ?? dailyRate;
-const payOf = (record) => Number(record.work) * rateOf(record);
+const otRateOf = (record) => workerById(record.worker)?.otRate ?? defaultOtRate(rateOf(record));
+const payOf = (record) => Number(record.work) * rateOf(record) + (Number(record.ot) || 0) * otRateOf(record);
+const fmtHours = (h) => `${Number.isInteger(h) ? h : h.toFixed(1)}시간`;
 const findRecord = (date, worker) => records.find((item) => item.date === date && item.worker === worker);
 const visibleRecords = () => (currentWorker === "all" ? records : records.filter((item) => item.worker === currentWorker));
 const monthPrefix = () => `${viewDate.getFullYear()}-${String(viewDate.getMonth() + 1).padStart(2, "0")}`;
@@ -148,13 +153,14 @@ function renderCalendar() {
     const dayRecords = visible.filter((item) => item.date === key);
     const work = dayRecords.reduce((sum, item) => sum + item.work, 0);
     const pay = dayRecords.reduce((sum, item) => sum + payOf(item), 0);
+    const dayOt = dayRecords.reduce((sum, item) => sum + (item.ot || 0), 0);
     const button = document.createElement("button");
     button.type = "button";
     button.className = `calendar-day${bulk.dates.has(key) ? " selected" : ""}${date.getMonth() !== month ? " outside" : ""}${date.getDay() === 0 ? " sunday" : ""}${date.getDay() === 6 ? " saturday" : ""}${key === dateKey(today) ? " today" : ""}`;
-    button.setAttribute("aria-label", `${koreanDate(date)}${dayRecords.length ? `, ${work} 공수, ${formatWon(pay)}` : ", 기록 없음"}`);
+    button.setAttribute("aria-label", `${koreanDate(date)}${dayRecords.length ? `, ${work} 공수${dayOt ? `, 잔업 ${fmtHours(dayOt)}` : ""}, ${formatWon(pay)}` : ", 기록 없음"}`);
     let badge = "";
     if (dayRecords.length) {
-      const level = dayRecords.length > 1 ? "work-multi" : `work-${String(work).replace(".", "")}`;
+      const level = `${dayRecords.length > 1 ? "work-multi" : `work-${String(work).replace(".", "")}`}${dayOt ? " has-ot" : ""}`;
       const label = hideMoney ? work.toFixed(1) : formatNum(pay);
       badge = `<span class="work-badge ${level}">${label}</span>${dayRecords.length > 1 ? `<span class="people-count">${dayRecords.length}명</span>` : ""}`;
     }
@@ -182,6 +188,9 @@ function renderSummary() {
   $("#daysTotal").textContent = `${days.size}일`;
   $("#workTotal").textContent = total.toFixed(1);
   $("#siteTotal").textContent = `${sitesUsed.size}곳`;
+  const otRecords = monthRecords.filter((item) => item.ot > 0);
+  $("#otHours").textContent = fmtHours(otRecords.reduce((sum, item) => sum + item.ot, 0));
+  $("#otDays").textContent = `잔업 ${new Set(otRecords.map((item) => item.date)).size}일`;
 }
 
 function renderRecent(showAll = false) {
@@ -195,7 +204,7 @@ function renderRecent(showAll = false) {
     row.innerHTML = `
       <span class="record-date"><strong>${date.getDate()}</strong><span>${new Intl.DateTimeFormat("ko-KR", { weekday: "short" }).format(date)}</span></span>
       <span class="record-info"><strong><em class="record-worker">${escapeHtml(workerName(item.worker))}</em>${escapeHtml(item.site)}</strong><span>${escapeHtml(item.memo) || "메모 없음"}</span></span>
-      <span class="record-work"><strong>${item.work.toFixed(1)} 공수</strong><span>${hideMoney ? "금액 숨김" : formatWon(payOf(item))}</span></span>
+      <span class="record-work"><strong>${item.work.toFixed(1)} 공수</strong>${item.ot ? `<em class="record-ot">잔업 ${fmtHours(item.ot)}</em>` : ""}<span>${hideMoney ? "금액 숨김" : formatWon(payOf(item))}</span></span>
       <span class="record-actions">
         <button class="record-edit" type="button" aria-label="${koreanDate(date)} 기록 수정">수정</button>
         <button class="record-delete" type="button" aria-label="${koreanDate(date)} 기록 삭제">삭제</button>
@@ -242,6 +251,7 @@ function loadWorkForm() {
   $("#deleteRecordButton").hidden = !editing;
   fillSelect($("#siteInput"), sites, record?.site || sites[0]?.name);
   $("#memoInput").value = record?.memo || "";
+  $("#otInput").value = String(record?.ot || 0);
   const work = record?.work || 1;
   document.querySelectorAll('input[name="work"]').forEach((input) => { input.checked = Number(input.value) === work; });
   updateDayPay();
@@ -249,8 +259,23 @@ function loadWorkForm() {
 
 function updateDayPay() {
   const work = Number(document.querySelector('input[name="work"]:checked').value);
-  const rate = workerById($("#workerInput").value)?.rate ?? dailyRate;
-  $("#dayPay").textContent = formatWon(work * rate);
+  const worker = workerById($("#workerInput").value);
+  const rate = worker?.rate ?? dailyRate;
+  const otRate = worker?.otRate ?? defaultOtRate(rate);
+  const ot = readOt("#otInput");
+  $("#dayPay").textContent = formatWon(work * rate + ot * otRate);
+  $("#dayPay").classList.toggle("ot", ot > 0);
+  $("#otPreview").textContent = ot > 0 ? `잔업 ${fmtHours(ot)} × ${formatWon(otRate)} = ${formatWon(ot * otRate)} 포함` : `잔업 1시간 ${formatWon(otRate)}`;
+}
+
+// 잔업 시간: 0.5시간 단위, 0~12시간
+function readOt(id) {
+  const value = Math.round(Number(String($(id).value).replace(/[^0-9.]/g, "")) * 2) / 2;
+  return Number.isFinite(value) ? Math.min(12, Math.max(0, value)) : 0;
+}
+function stepOt(id, delta) {
+  $(id).value = String(Math.min(12, Math.max(0, readOt(id) + delta)));
+  $(id).dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 async function saveRecord(event) {
@@ -262,6 +287,7 @@ async function saveRecord(event) {
     date,
     worker,
     work: Number(document.querySelector('input[name="work"]:checked').value),
+    ot: readOt("#otInput"),
     site: $("#siteInput").value,
     memo: $("#memoInput").value.trim()
   };
@@ -344,6 +370,8 @@ function openItemDialog(kind, index = -1) {
   extra.inputMode = isWorker ? "numeric" : "text";
   extra.placeholder = isWorker ? "예: 170000" : "예: 충남 천안시";
   extra.value = isWorker ? String(item?.rate ?? dailyRate) : (item?.area || "");
+  $("#itemOtField").hidden = !isWorker;
+  $("#itemOtInput").value = isWorker ? String(item?.otRate ?? defaultOtRate(item?.rate ?? dailyRate)) : "";
   $("#itemError").textContent = "";
   const inUse = item && records.some((r) => (isWorker ? r.worker === item.id : r.site === item.name));
   $("#itemDelete").hidden = !item || inUse || (isWorker && workers.length < 2);
@@ -364,8 +392,10 @@ function saveItem(event) {
   if (isWorker) {
     const rate = Number(extra.replace(/[^0-9]/g, ""));
     if (!rate) { $("#itemError").textContent = "1공수 단가를 숫자로 입력해 주세요."; return; }
-    if (index >= 0) Object.assign(workers[index], { name, rate });
-    else workers.push({ id: newId(), name, rate });
+    const otText = $("#itemOtInput").value.replace(/[^0-9]/g, "");
+    const otRate = otText === "" ? defaultOtRate(rate) : Number(otText);
+    if (index >= 0) Object.assign(workers[index], { name, rate, otRate });
+    else workers.push({ id: newId(), name, rate, otRate });
     saveWorkers();
   } else {
     if (index >= 0) {
@@ -413,17 +443,20 @@ function buildMonthReport() {
   const weekday = new Intl.DateTimeFormat("ko-KR", { weekday: "short" });
   const multi = currentWorker === "all" && workers.length > 1;
   const who = currentWorker === "all" ? (multi ? " (전체)" : "") : ` · ${workerName(currentWorker)}`;
-  const summary = `근무 ${days.size}일 · 총 ${total.toFixed(1)}공수 · 현장 ${sitesUsed.size}곳`;
+  const otItems = items.filter((item) => item.ot > 0);
+  const otLine = otItems.length ? ` · 잔업 ${new Set(otItems.map((item) => item.date)).size}일 ${fmtHours(otItems.reduce((s, item) => s + item.ot, 0))}` : "";
+  const summary = `근무 ${days.size}일 · 총 ${total.toFixed(1)}공수${otLine} · 현장 ${sitesUsed.size}곳`;
   const payLine = hideMoney ? "" : `예상 급여 ${formatWon(pay)}`;
   const perWorker = multi ? workers.map((w) => {
     const mine = items.filter((item) => item.worker === w.id);
     if (!mine.length) return "";
     const t = mine.reduce((s, item) => s + item.work, 0);
-    return `- ${w.name}: ${t.toFixed(1)}공수${hideMoney ? "" : ` / ${formatWon(mine.reduce((s, item) => s + payOf(item), 0))}`}`;
+    const otH = mine.reduce((s, item) => s + (item.ot || 0), 0);
+    return `- ${w.name}: ${t.toFixed(1)}공수${otH ? ` + 잔업 ${fmtHours(otH)}` : ""}${hideMoney ? "" : ` / ${formatWon(mine.reduce((s, item) => s + payOf(item), 0))}`}`;
   }).filter(Boolean) : [];
   const lines = items.map((item) => {
     const d = new Date(`${item.date}T00:00:00`);
-    return `${month}/${d.getDate()}(${weekday.format(d)})${multi ? ` ${workerName(item.worker)}` : ""} ${item.work.toFixed(1)}공수${hideMoney ? "" : ` ${formatNum(payOf(item))}원`} · ${item.site}${item.memo ? ` · ${item.memo}` : ""}`;
+    return `${month}/${d.getDate()}(${weekday.format(d)})${multi ? ` ${workerName(item.worker)}` : ""} ${item.work.toFixed(1)}공수${item.ot ? ` +잔업${fmtHours(item.ot)}` : ""}${hideMoney ? "" : ` ${formatNum(payOf(item))}원`} · ${item.site}${item.memo ? ` · ${item.memo}` : ""}`;
   });
   const title = `[매일공수대장] ${year}년 ${month}월 공수${who}`;
   const full = [title, summary, payLine, ...perWorker, "", ...(lines.length ? lines : ["입력된 기록이 없습니다."]), "", APP_URL].filter((line, i, arr) => line !== "" || arr[i - 1] !== "").join("\n");
@@ -491,7 +524,9 @@ function openPanel(page) {
     const rows = shown.map((w) => {
       const mine = monthRecords.filter((r) => r.worker === w.id);
       const t = mine.reduce((s, r) => s + r.work, 0);
-      return `<div class="panel-card"><div><strong>${escapeHtml(w.name)}</strong><span>${t.toFixed(1)} 공수 × ${formatWon(w.rate)}</span></div><b>${formatWon(t * w.rate)}</b></div>`;
+      const otH = mine.reduce((s, r) => s + (r.ot || 0), 0);
+      const otDays = new Set(mine.filter((r) => r.ot > 0).map((r) => r.date)).size;
+      return `<div class="panel-card"><div><strong>${escapeHtml(w.name)}</strong><span>${t.toFixed(1)} 공수 × ${formatWon(w.rate)}</span>${otH ? `<span class="ot-line">잔업 ${otDays}일 ${fmtHours(otH)} × ${formatWon(w.otRate)} = ${formatWon(otH * w.otRate)}</span>` : ""}</div><b>${formatWon(t * w.rate + otH * w.otRate)}</b></div>`;
     }).join("");
     const total = monthRecords.reduce((s, r) => s + payOf(r), 0);
     panel.innerHTML = `<div class="panel-stack">${rows}
@@ -511,7 +546,7 @@ function openPanel(page) {
     $("#panelTitle").textContent = "설정";
     panel.innerHTML = `<div class="panel-stack">
       <h3 class="settings-heading">근무자 <small>${workers.length}명</small></h3>
-      ${workers.map((w, index) => `<button type="button" class="panel-card panel-edit" data-worker-index="${index}"><div><strong>${escapeHtml(w.name)}</strong><span>1공수 ${formatWon(w.rate)}</span></div><b class="edit-chip">수정</b></button>`).join("")}
+      ${workers.map((w, index) => `<button type="button" class="panel-card panel-edit" data-worker-index="${index}"><div><strong>${escapeHtml(w.name)}</strong><span>1공수 ${formatWon(w.rate)} · 잔업 1시간 ${formatWon(w.otRate)}</span></div><b class="edit-chip">수정</b></button>`).join("")}
       <button type="button" class="add-row" id="settingsAddWorker">+ 근무자 추가</button>
 
       <h3 class="settings-heading">작업 현장 <small>${sites.length}곳</small></h3>
@@ -608,9 +643,9 @@ const MOVED_AT_KEY = "maeil-moved-at";
 function snapshot() {
   return {
     app: "maeil-gongsu", v: 1, at: new Date().toISOString(), rate: dailyRate,
-    workers: workers.map(({ id, name, rate }) => ({ id, name, rate })),
+    workers: workers.map(({ id, name, rate, otRate }) => ({ id, name, rate, otRate })),
     sites: sites.map(({ name, area }) => ({ name, area: area || "" })),
-    records: records.map((r) => [r.date, r.worker, r.work, r.site, r.memo || ""])
+    records: records.map((r) => [r.date, r.worker, r.work, r.site, r.memo || "", r.ot || 0])
   };
 }
 
@@ -637,16 +672,17 @@ function mergeData(data) {
     let mine = workers.find((x) => x.name === w.name);
     if (!mine) {
       mine = { id: workers.some((x) => x.id === w.id) ? newId() : w.id, name: String(w.name), rate: Number(w.rate) || dailyRate };
+      mine.otRate = w.otRate != null ? Number(w.otRate) : defaultOtRate(mine.rate);
       workers.push(mine);
     }
     idMap[w.id] = mine.id;
   });
   (data.sites || []).forEach((site) => { if (site?.name && !sites.some((x) => x.name === site.name)) sites.push({ name: String(site.name), area: String(site.area || "") }); });
-  data.records.forEach(([date, wid, work, site, memo]) => {
+  data.records.forEach(([date, wid, work, site, memo, ot]) => {
     const worker = idMap[wid] || workers[0].id;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number(work)) return;
     if (findRecord(date, worker)) { kept += 1; return; }
-    records.push({ date, worker, work: Number(work), site: String(site || ""), memo: String(memo || "") });
+    records.push({ date, worker, work: Number(work), site: String(site || ""), memo: String(memo || ""), ot: Number(ot) || 0 });
     if (site && !sites.some((x) => x.name === site)) sites.push({ name: String(site), area: "" });
     added += 1;
   });
@@ -985,6 +1021,7 @@ function openBulkDialog() {
   fillSelect($("#bulkSiteInput"), sites, sites[0]?.name);
   $("#bulkMemoInput").value = "";
   document.querySelectorAll('input[name="bulkWork"]').forEach((input) => { input.checked = input.value === "1"; });
+  $("#bulkOtInput").value = "0";
   updateBulkPreview();
   $("#bulkDialog").showModal();
   markClean("#bulkDialog");
@@ -995,8 +1032,11 @@ function updateBulkPreview() {
   const work = Number(document.querySelector('input[name="bulkWork"]:checked').value);
   const dates = [...bulk.dates];
   const existing = dates.filter((d) => findRecord(d, worker)).length;
-  const rate = workerById(worker)?.rate ?? dailyRate;
-  $("#bulkPreview").textContent = `새로 입력 ${dates.length - existing}일 · 덮어쓰기 ${existing}일 · 합계 ${formatWon(dates.length * work * rate)}`;
+  const w = workerById(worker);
+  const rate = w?.rate ?? dailyRate;
+  const ot = readOt("#bulkOtInput");
+  const otRate = w?.otRate ?? defaultOtRate(rate);
+  $("#bulkPreview").textContent = `새로 입력 ${dates.length - existing}일 · 덮어쓰기 ${existing}일 · 합계 ${formatWon(dates.length * (work * rate + ot * otRate))}${ot ? ` (잔업 ${fmtHours(ot)}씩 포함)` : ""}`;
 }
 
 async function applyBulk(event) {
@@ -1006,13 +1046,14 @@ async function applyBulk(event) {
   if (!site || site === "__new__") { showToast("작업 현장을 선택해 주세요"); return; }
   const work = Number(document.querySelector('input[name="bulkWork"]:checked').value);
   const memo = $("#bulkMemoInput").value.trim();
+  const ot = readOt("#bulkOtInput");
   const dates = [...bulk.dates].sort();
-  const ok = await askPasscode({ title: "일괄 수정", message: `${workerName(worker)}님 ${dates.length}일을 ${work.toFixed(1)}공수 · ${site}(으)로 저장할까요? 비밀번호를 입력해 주세요.`, confirm: "일괄 저장" });
+  const ok = await askPasscode({ title: "일괄 수정", message: `${workerName(worker)}님 ${dates.length}일을 ${work.toFixed(1)}공수${ot ? ` + 잔업 ${fmtHours(ot)}` : ""} · ${site}(으)로 저장할까요? 비밀번호를 입력해 주세요.`, confirm: "일괄 저장" });
   if (!ok) return;
   dates.forEach((date) => {
     const index = records.findIndex((r) => r.date === date && r.worker === worker);
     const prevMemo = index >= 0 ? records[index].memo : "";
-    const next = { date, worker, work, site, memo: memo || prevMemo || "" };
+    const next = { date, worker, work, ot, site, memo: memo || prevMemo || "" };
     if (index >= 0) records[index] = next; else records.push(next);
   });
   saveRecords();
@@ -1096,3 +1137,10 @@ function openExitDialog() {
 }
 $("#exitMove").addEventListener("click", () => { $("#exitDialog").close(); openInChromeWithData(); });
 $("#exitBackup").addEventListener("click", () => { $("#exitDialog").close(); downloadBackup(); });
+
+// ── 잔업 입력 버튼 ──
+document.querySelectorAll("[data-ot-step]").forEach((button) => button.addEventListener("click", () => stepOt(button.dataset.otTarget, Number(button.dataset.otStep))));
+$("#otInput").addEventListener("input", updateDayPay);
+$("#otInput").addEventListener("change", () => { $("#otInput").value = String(readOt("#otInput")); updateDayPay(); });
+$("#bulkOtInput").addEventListener("input", updateBulkPreview);
+$("#bulkOtInput").addEventListener("change", () => { $("#bulkOtInput").value = String(readOt("#bulkOtInput")); updateBulkPreview(); });
