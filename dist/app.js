@@ -398,7 +398,8 @@ function openItemDialog(kind, index = -1) {
   $("#itemOtInput").value = isWorker ? String(item?.otRate ?? defaultOtRate(item?.rate ?? dailyRate)) : "";
   $("#itemError").textContent = "";
   const inUse = item && records.some((r) => (isWorker ? r.worker === item.id : r.site === item.name));
-  $("#itemDelete").hidden = !item || inUse || (isWorker && workers.length < 2);
+  // 현장은 기록에 쓰였어도 삭제 가능 (기록은 그대로 남음). 근무자는 기록이 없을 때만.
+  $("#itemDelete").hidden = !item || (isWorker && (inUse || workers.length < 2));
   $("#itemDialog").showModal();
   markClean("#itemDialog");
   setTimeout(() => $("#itemNameInput").focus(), 50);
@@ -439,9 +440,21 @@ function saveItem(event) {
   showToast(`${name} ${index >= 0 ? "수정" : "추가"} 완료`);
 }
 
-function deleteItem() {
+async function deleteItem() {
   const { kind, index } = itemEditing;
   const list = kind === "worker" ? workers : sites;
+  if (kind === "site") {
+    const name = sites[index].name;
+    const used = records.filter((r) => r.site === name).length;
+    const ok = await askPasscode({
+      title: "현장 삭제",
+      message: used
+        ? `'${name}' 현장을 목록에서 삭제할까요? 이 현장으로 입력된 기록 ${used}건은 지워지지 않고 그대로 남아요.`
+        : `'${name}' 현장을 삭제할까요?`,
+      confirm: "삭제", danger: true, requirePin: false
+    });
+    if (!ok) return;
+  }
   const [removed] = list.splice(index, 1);
   if (kind === "worker") {
     saveWorkers();

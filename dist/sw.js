@@ -1,9 +1,9 @@
-const CACHE_NAME = "maeil-gongsu-v14";
+const CACHE_NAME = "maeil-gongsu-v15";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css?v=13",
-  "./app.js?v=14",
+  "./app.js?v=15",
   "./manifest.webmanifest?v=4",
   "./icons/app-icon.svg",
   "./icons/app-icon-192.png",
