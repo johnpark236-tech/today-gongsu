@@ -82,19 +82,12 @@ const rateOf = (record) => workerById(record.worker)?.rate ?? dailyRate;
 const otRateOf = (record) => workerById(record.worker)?.otRate ?? defaultOtRate(rateOf(record));
 const payOf = (record) => Number(record.work) * rateOf(record) + (Number(record.ot) || 0) * otRateOf(record);
 // 3.3% 원천징수: 소득세 3% + 지방소득세(소득세의 10%), 각각 10원 미만 버림
+// 3.3% 공제: 총액 × 3.3% (원 미만 버림), 남은 금액 = 총액 − 공제액
 const withholding = (amount) => {
-  const incomeTax = Math.floor((amount * 0.03) / 10) * 10;
-  const localTax = Math.floor((incomeTax * 0.1) / 10) * 10;
-  return { tax: incomeTax + localTax, net: amount - incomeTax - localTax };
+  const tax = Math.floor(Math.round(amount * 33) / 1000);
+  return { gross: amount, tax, net: amount - tax };
 };
-// 여러 근무자 합계: 3.3%는 사람마다 떼므로 근무자별 공제액을 더함
-const withholdingOf = (list) => {
-  const byWorker = {};
-  list.forEach((r) => { byWorker[r.worker] = (byWorker[r.worker] || 0) + payOf(r); });
-  const gross = Object.values(byWorker).reduce((a, b) => a + b, 0);
-  const tax = Object.values(byWorker).reduce((a, amt) => a + withholding(amt).tax, 0);
-  return { gross, tax, net: gross - tax };
-};
+const withholdingOf = (list) => withholding(list.reduce((sum, r) => sum + payOf(r), 0));
 const fmtHours = (h) => `${Number.isInteger(h) ? h : h.toFixed(1)}시간`;
 const findRecord = (date, worker) => records.find((item) => item.date === date && item.worker === worker);
 const visibleRecords = () => (currentWorker === "all" ? records : records.filter((item) => item.worker === currentWorker));
@@ -200,7 +193,7 @@ function renderSummary() {
     : `${viewDate.getMonth() + 1}월 예상 급여 · ${workerName(currentWorker)}`;
   $("#salaryTotal").textContent = hideMoney ? "•••••••" : formatNum(pay);
   const wh = withholdingOf(monthRecords);
-  $("#netLine").innerHTML = hideMoney || !pay ? "" : `3.3% 공제 <b>−${formatNum(wh.tax)}원</b> · 공제 후 <strong>${formatNum(wh.net)}원</strong>`;
+  $("#netLine").innerHTML = hideMoney || !pay ? "" : `${formatNum(pay)} − 3.3% <b>${formatNum(wh.tax)}</b> = <strong>${formatNum(wh.net)}원</strong>`;
   $("#daysTotal").textContent = `${days.size}일`;
   $("#workTotal").textContent = total.toFixed(1);
   $("#siteTotal").textContent = `${sitesUsed.size}곳`;
@@ -462,13 +455,13 @@ function buildMonthReport() {
   const otItems = items.filter((item) => item.ot > 0);
   const otLine = otItems.length ? ` · 잔업 ${new Set(otItems.map((item) => item.date)).size}일 ${fmtHours(otItems.reduce((s, item) => s + item.ot, 0))}` : "";
   const summary = `근무 ${days.size}일 · 총 ${total.toFixed(1)}공수${otLine} · 현장 ${sitesUsed.size}곳`;
-  const payLine = hideMoney ? "" : `예상 급여 ${formatWon(pay)} (3.3% 공제 ${formatWon(withholdingOf(items).tax)} · 공제 후 ${formatWon(withholdingOf(items).net)})`;
+  const payLine = hideMoney ? "" : `예상 급여 ${formatWon(pay)}\n3.3% 공제: ${formatNum(pay)} × 3.3% = ${formatWon(withholding(pay).tax)}\n남은 금액: ${formatNum(pay)} − ${formatNum(withholding(pay).tax)} = ${formatWon(withholding(pay).net)}`;
   const perWorker = multi ? workers.map((w) => {
     const mine = items.filter((item) => item.worker === w.id);
     if (!mine.length) return "";
     const t = mine.reduce((s, item) => s + item.work, 0);
     const otH = mine.reduce((s, item) => s + (item.ot || 0), 0);
-    return `- ${w.name}: ${t.toFixed(1)}공수${otH ? ` + 잔업 ${fmtHours(otH)}` : ""}${hideMoney ? "" : (() => { const sum = mine.reduce((s, item) => s + payOf(item), 0); return ` / ${formatWon(sum)} (공제 후 ${formatWon(withholding(sum).net)})`; })()}`;
+    return `- ${w.name}: ${t.toFixed(1)}공수${otH ? ` + 잔업 ${fmtHours(otH)}` : ""}${hideMoney ? "" : (() => { const sum = mine.reduce((s, item) => s + payOf(item), 0); const w3 = withholding(sum); return ` / ${formatNum(sum)} − ${formatNum(w3.tax)}(3.3%) = ${formatWon(w3.net)}`; })()}`;
   }).filter(Boolean) : [];
   const lines = items.map((item) => {
     const d = new Date(`${item.date}T00:00:00`);
@@ -524,9 +517,13 @@ async function shareMonth() {
 }
 
 let currentPanel = null;
-function taxRows(amount, preset) {
-  const { tax, net } = preset || withholding(amount);
-  return `<div class="tax-rows"><span>총액</span><b>${formatWon(amount)}</b><span>3.3% 공제</span><em>−${formatWon(tax)}</em><span>공제 후 실수령</span><strong>${formatWon(net)}</strong></div>`;
+function taxRows(amount) {
+  const { tax, net } = withholding(amount);
+  return `<div class="tax-rows">
+    <span>총액</span><b>${formatWon(amount)}</b>
+    <span>3.3% 공제<small>${formatNum(amount)} × 3.3%</small></span><em>−${formatWon(tax)}</em>
+    <span>남은 금액<small>${formatNum(amount)} − ${formatNum(tax)}</small></span><strong>${formatWon(net)}</strong>
+  </div>`;
 }
 function refreshOpenPanel() {
   if ($("#panelDialog").open && currentPanel) openPanel(currentPanel);
@@ -550,7 +547,7 @@ function openPanel(page) {
     }).join("");
     const total = monthRecords.reduce((s, r) => s + payOf(r), 0);
     panel.innerHTML = `<div class="panel-stack">${rows}
-      <div class="panel-card total"><div><strong>${shown.length > 1 ? "전체 합계" : "합계"}</strong><span>3.3% = 소득세 3% + 지방소득세 0.3% (10원 미만 버림)</span></div><b>${formatWon(total)}</b>${taxRows(total, withholdingOf(monthRecords.filter((r) => shown.some((w) => w.id === r.worker))))}</div>
+      <div class="panel-card total"><div><strong>${shown.length > 1 ? "전체 합계" : "합계"}</strong><span>총액 × 3.3% = 공제액 · 총액 − 공제액 = 남은 금액</span></div><b>${formatWon(total)}</b>${taxRows(total)}</div>
       <p class="storage-note">실제 지급액은 현장 정산에 따라 달라질 수 있어요.</p>
     </div>`;
   } else if (page === "sites") {

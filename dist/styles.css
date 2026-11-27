@@ -392,3 +392,5 @@ body.bulk-mode .calendar-day:not(.outside) { box-shadow: inset 0 0 0 1px #e6ebe7
 .tax-rows strong { color: var(--green-800); font-size: .92rem; text-align: right; }
 .panel-card:has(.tax-rows) > b { display: none; }
 .tax-rows b { text-align: right; color: var(--ink); font-size: .86rem; }
+.tax-rows small { display: block; margin-top: 1px; color: #98a39b; font-size: .68rem; }
+.tax-rows em, .tax-rows strong, .tax-rows b { align-self: center; }
