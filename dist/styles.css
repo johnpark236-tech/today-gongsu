@@ -568,3 +568,17 @@ body.view-mode .worker-tab[data-worker="all"] { display: none; }
   .calendar-day { height: 37px; }
   .day-number { width: 19px; height: 19px; }
 }
+
+/* 월간 달력과 별도로 지급 정산 기간을 설정 */
+.summary-period { display: inline-flex; margin-top: 4px; padding: 4px 7px; border: 1px solid rgba(255,255,255,.3); border-radius: 8px; background: rgba(255,255,255,.08); color: #e1eddf; font: inherit; font-size: .67rem; text-align: left; cursor: pointer; }
+.summary-period:disabled { cursor: default; opacity: 1; }
+.payroll-period-card { border: 1px solid #cfe4d6; border-radius: 15px; background: #eef6f0; padding: 14px; display: grid; gap: 10px; }
+.payroll-period-card > strong { color: var(--green-800); font-size: .93rem; }
+.payroll-date-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.payroll-date-fields label { display: grid; min-width: 0; gap: 4px; color: var(--green-800); font-size: .75rem; font-weight: 700; }
+.payroll-date-fields input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; border: 1px solid #b8d0c0; border-radius: 10px; background: white; color: #182a1f; font: inherit; font-size: .82rem; padding: 7px; }
+.payroll-period-card .storage-note { margin: 0; }
+.payroll-period-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.payroll-period-actions > button { min-width: 0; min-height: 42px; }
+.payroll-preset { background: white; border-color: #86b59a; }
+.payroll-preset-note { color: var(--muted); font-size: .72rem; text-align: center; }

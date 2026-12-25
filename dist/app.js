@@ -137,6 +137,58 @@ const previousSite = (date, worker) => {
 resetSeen();
 const findRecord = (date, worker) => records.find((item) => item.date === date && item.worker === worker);
 const visibleRecords = () => (currentWorker === "all" ? records : records.filter((item) => item.worker === currentWorker));
+// 정산월별 마감일. 다음 정산월은 직전 마감일의 다음 날부터 시작한다.
+const PAYROLL_CUTOFFS_KEY = "maeil-payroll-cutoffs";
+const monthDate = (ym, offset = 0, day = 1) => new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + offset, day);
+const monthKeyOf = (date) => dateKey(date).slice(0, 7);
+const monthEnd = (ym) => dateKey(monthDate(ym, 1, 0));
+const shiftDay = (key, delta) => { const d = new Date(key + "T00:00:00"); d.setDate(d.getDate() + delta); return dateKey(d); };
+const validMonth = (ym) => /^\d{4}-(0[1-9]|1[0-2])$/.test(ym) && Number(ym.slice(0, 4)) >= 1900;
+const validDateKey = (key) => typeof key === "string" && /^\d{4}-\d{2}-\d{2}$/.test(key) && Number.isFinite(new Date(key + "T00:00:00").getTime()) && dateKey(new Date(key + "T00:00:00")) === key;
+function normalizePayrollCutoffs(data) {
+  return Object.fromEntries(Object.entries(data || {}).filter(([ym, value]) =>
+    validMonth(ym) && validDateKey(value?.end) && value.end.startsWith(ym + "-"))
+    .map(([ym, value]) => [ym, { end: value.end, u: Number(value.u) || 0 }]));
+}
+let payrollCutoffs = normalizePayrollCutoffs(loadJson(PAYROLL_CUTOFFS_KEY, {}));
+function mergePayrollCutoffs(remote) {
+  const next = { ...payrollCutoffs };
+  for (const [ym, value] of Object.entries(normalizePayrollCutoffs(remote))) {
+    if (!next[ym] || value.u > next[ym].u) next[ym] = value;
+  }
+  payrollCutoffs = Object.fromEntries(Object.entries(next).sort(([a], [b]) => a.localeCompare(b)));
+  if (!viewMode) localStorage.setItem(PAYROLL_CUTOFFS_KEY, JSON.stringify(payrollCutoffs));
+}
+function payrollPeriod(ym) {
+  const prev = monthKeyOf(monthDate(ym, -1));
+  return {
+    start: shiftDay(payrollCutoffs[prev]?.end || monthEnd(prev), 1),
+    end: payrollCutoffs[ym]?.end || monthEnd(ym)
+  };
+}
+const payrollRangeText = (period) => `${period.start} ~ ${period.end}`;
+const inPayrollPeriod = (date, period) => date >= period.start && date <= period.end;
+function getPayrollRecords(ym = monthPrefix(), worker = currentWorker) {
+  const period = payrollPeriod(ym);
+  return records.filter((r) => (worker === "all" || r.worker === worker) && inPayrollPeriod(r.date, period));
+}
+function savePayrollPeriod(ym, start, end) {
+  if (viewMode || !validMonth(ym) || !validDateKey(start) || !validDateKey(end)) return false;
+  const prev = monthKeyOf(monthDate(ym, -1));
+  if (start < prev + "-02" || start > ym + "-01" || end < ym + "-01" || end > monthEnd(ym) || start > end) return false;
+  const u = Date.now();
+  payrollCutoffs = { ...payrollCutoffs, [prev]: { end: shiftDay(start, -1), u }, [ym]: { end, u } };
+  localStorage.setItem(PAYROLL_CUTOFFS_KEY, JSON.stringify(payrollCutoffs));
+  dataSaved();
+  return true;
+}
+function applyPayrollPreset() {
+  if (viewMode) return;
+  const u = Date.now();
+  payrollCutoffs = { ...payrollCutoffs, "2026-11": { end: "2026-11-30", u }, "2026-12": { end: "2026-12-24", u }, "2027-01": { end: "2027-01-31", u } };
+  localStorage.setItem(PAYROLL_CUTOFFS_KEY, JSON.stringify(payrollCutoffs));
+  dataSaved();
+}
 const monthPrefix = () => `${viewDate.getFullYear()}-${String(viewDate.getMonth() + 1).padStart(2, "0")}`;
 
 async function hashText(value) {
@@ -231,7 +283,10 @@ function renderCalendar() {
 }
 
 function renderSummary() {
-  const monthRecords = getMonthRecords();
+  const monthRecords = getPayrollRecords();
+  const period = payrollPeriod(monthPrefix());
+  $("#summaryPeriod").textContent = `정산 기간 · ${payrollRangeText(period)}`;
+  $("#summaryPeriod").disabled = viewMode;
   const total = monthRecords.reduce((sum, item) => sum + item.work, 0);
   const pay = monthRecords.reduce((sum, item) => sum + payOf(item), 0);
   const sitesUsed = new Set(monthRecords.map((item) => item.site));
@@ -515,7 +570,7 @@ async function deleteItem() {
 function buildMonthReport() {
   const year = viewDate.getFullYear();
   const month = viewDate.getMonth() + 1;
-  const items = getMonthRecords().slice().sort((a, b) => a.date.localeCompare(b.date) || workerName(a.worker).localeCompare(workerName(b.worker)));
+  const items = getPayrollRecords().slice().sort((a, b) => a.date.localeCompare(b.date) || workerName(a.worker).localeCompare(workerName(b.worker)));
   const total = items.reduce((sum, item) => sum + item.work, 0);
   const pay = items.reduce((sum, item) => sum + payOf(item), 0);
   const sitesUsed = new Set(items.map((item) => item.site));
@@ -536,11 +591,11 @@ function buildMonthReport() {
   }).filter(Boolean) : [];
   const lines = items.map((item) => {
     const d = new Date(`${item.date}T00:00:00`);
-    return `${month}/${d.getDate()}(${weekday.format(d)})${multi ? ` ${workerName(item.worker)}` : ""} ${item.work.toFixed(1)}공수${item.ot ? ` +잔업${fmtHours(item.ot)}` : ""}${hideMoney ? "" : ` ${formatNum(payOf(item))}원`} · ${item.site}${item.memo ? ` · ${item.memo}` : ""}`;
+    return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}(${weekday.format(d)})${multi ? ` ${workerName(item.worker)}` : ""} ${item.work.toFixed(1)}공수${item.ot ? ` +잔업${fmtHours(item.ot)}` : ""}${hideMoney ? "" : ` ${formatNum(payOf(item))}원`} · ${item.site}${item.memo ? ` · ${item.memo}` : ""}`;
   });
   const title = `[매일공수대장] ${year}년 ${month}월 공수${who}`;
-  const full = [title, summary, payLine, ...perWorker, "", ...(lines.length ? lines : ["입력된 기록이 없습니다."]), "", APP_URL].filter((line, i, arr) => line !== "" || arr[i - 1] !== "").join("\n");
-  const short = [title, summary, payLine].filter(Boolean).join("\n");
+  const full = [title, `정산 기간: ${payrollRangeText(payrollPeriod(monthPrefix()))}`, summary, payLine, ...perWorker, "", ...(lines.length ? lines : ["입력된 기록이 없습니다."]), "", APP_URL].filter((line, i, arr) => line !== "" || arr[i - 1] !== "").join("\n");
+  const short = [title, `정산 기간: ${payrollRangeText(payrollPeriod(monthPrefix()))}`, summary, payLine].filter(Boolean).join("\n");
   return { title, full, short };
 }
 
@@ -600,6 +655,39 @@ function refreshOpenPanel() {
   if ($("#panelDialog").open && currentPanel) openPanel(currentPanel);
 }
 
+function payrollPeriodHtml(ym) {
+  const period = payrollPeriod(ym);
+  if (viewMode) return `<div class="payroll-period-card"><strong>정산 기간</strong><span>${payrollRangeText(period)}</span></div>`;
+  const prev = monthKeyOf(monthDate(ym, -1));
+  const showPreset = ym === "2026-12" || ym === "2027-01";
+  return `<section class="payroll-period-card" aria-label="정산 기간 설정">
+    <strong>${ym.slice(0, 4)}년 ${Number(ym.slice(5))}월 정산 기간</strong>
+    <div class="payroll-date-fields">
+      <label>시작일<input type="date" id="payrollStart" value="${period.start}" min="${prev}-02" max="${ym}-01" required></label>
+      <label>마감일<input type="date" id="payrollEnd" value="${period.end}" min="${ym}-01" max="${monthEnd(ym)}" required></label>
+    </div>
+    <p class="storage-note">마감일 다음 날부터 다음 달 급여에 합산됩니다. 실제 근무일 기록은 바뀌지 않습니다.</p>
+    <div class="payroll-period-actions"><button type="button" class="primary-button" id="payrollPeriodSave">기간 적용</button><button type="button" class="ghost-button" id="payrollPeriodReset">기본 월간</button></div>
+    ${showPreset ? `<button type="button" class="add-row payroll-preset" id="payrollPreset">12월 24일 마감 · 1월 이월 적용</button><span class="payroll-preset-note">12/1~12/24 · 12/25~1/31 일괄 설정</span>` : ""}
+  </section>`;
+}
+function bindPayrollPeriod(ym) {
+  if (viewMode) return;
+  const refresh = () => { renderSummary(); openPanel("payroll"); };
+  $("#payrollPeriodSave").addEventListener("click", () => {
+    const start = $("#payrollStart"), end = $("#payrollEnd");
+    if (!start.reportValidity() || !end.reportValidity() || !savePayrollPeriod(ym, start.value, end.value)) {
+      showToast("시작일과 마감일을 허용 범위 내에서 선택해 주세요"); return;
+    }
+    refresh(); showToast("정산 기간을 저장했어요");
+  });
+  $("#payrollPeriodReset").addEventListener("click", () => {
+    if (savePayrollPeriod(ym, ym + "-01", monthEnd(ym))) { refresh(); showToast("기본 월간 정산으로 변경했어요"); }
+  });
+  $("#payrollPreset")?.addEventListener("click", () => {
+    applyPayrollPreset(); refresh(); showToast("12월 24일 마감 · 1월 이월 적용 완료");
+  });
+}
 function openPanel(page) {
   currentPanel = page;
   if (page === "tax") { renderTaxPanel(); if (!$("#panelDialog").open) $("#panelDialog").showModal(); return; }
@@ -608,7 +696,7 @@ function openPanel(page) {
   if (page === "payroll") {
     $("#panelEyebrow").textContent = `${monthLabel} 정산`;
     $("#panelTitle").textContent = "급여 정산";
-    const monthRecords = getMonthRecords();
+    const monthRecords = getPayrollRecords();
     const shown = currentWorker === "all" ? workers : workers.filter((w) => w.id === currentWorker);
     const rows = shown.map((w) => {
       const mine = monthRecords.filter((r) => r.worker === w.id);
@@ -618,13 +706,14 @@ function openPanel(page) {
       return `<div class="panel-card"><div><strong>${escapeHtml(w.name)}</strong><span>${t.toFixed(1)} 공수 × ${formatWon(w.rate)}</span>${otH ? `<span class="ot-line">잔업 ${otDays}일 ${fmtHours(otH)} × ${formatWon(w.otRate)} = ${formatWon(otH * w.otRate)}</span>` : ""}</div><b>${formatWon(t * w.rate + otH * w.otRate)}</b>${taxRows(t * w.rate + otH * w.otRate)}${mine.length ? `<button type="button" class="doc-button" data-doc-worker="${w.id}">노임명세서·서명 PDF</button>` : ""}</div>`;
     }).join("");
     const total = monthRecords.reduce((s, r) => s + payOf(r), 0);
-    panel.innerHTML = `<div class="panel-stack">${rows}
+    panel.innerHTML = `<div class="panel-stack">${payrollPeriodHtml(monthPrefix())}${rows}
       <div class="panel-card total"><div><strong>${shown.length > 1 ? "전체 합계" : "합계"}</strong><span>총액 × 3.3% = 공제액 · 총액 − 공제액 = 남은 금액</span></div><b>${formatWon(total)}</b>${taxRows(total)}</div>
       <p class="storage-note">실제 지급액은 현장 정산에 따라 달라질 수 있어요.</p>
       <button type="button" class="add-row" id="payrollTax">${viewDate.getFullYear()}년 연간 소득·5월 종합소득세 보기</button>
     </div>`;
     panel.querySelectorAll("[data-doc-worker]").forEach((b) => b.addEventListener("click", () => openStatement(b.dataset.docWorker, monthPrefix())));
     $("#payrollTax").addEventListener("click", () => openPanel("tax"));
+    bindPayrollPeriod(monthPrefix());
   } else if (page === "sites") {
     $("#panelEyebrow").textContent = "작업 현장";
     $("#panelTitle").textContent = "현장 관리";
@@ -697,6 +786,7 @@ $("#itemForm").addEventListener("submit", saveItem);
 $("#itemClose").addEventListener("click", () => closeWithSaveCheck("#itemDialog"));
 $("#itemDelete").addEventListener("click", deleteItem);
 $("#privacyButton").addEventListener("click", () => { hideMoney = !hideMoney; renderCalendar(); });
+$("#summaryPeriod").addEventListener("click", () => openPanel("payroll"));
 $("#viewAllButton").addEventListener("click", () => {
   const expanded = $("#viewAllButton").dataset.expanded === "true";
   $("#viewAllButton").dataset.expanded = String(!expanded);
@@ -738,7 +828,7 @@ const MOVED_AT_KEY = "maeil-moved-at";
 
 function snapshot() {
   return {
-    app: "maeil-gongsu", v: 1, at: new Date().toISOString(), rate: dailyRate,
+    app: "maeil-gongsu", v: 1, at: new Date().toISOString(), rate: dailyRate, payrollCutoffs,
     workers: workers.map(({ id, name, rate, otRate }) => ({ id, name, rate, otRate })),
     sites: sites.map(({ name, area }) => ({ name, area: area || "" })),
     records: records.map((r) => [r.date, r.worker, r.work, r.site, r.memo || "", r.ot || 0, r.in || "", r.out || ""])
@@ -787,6 +877,7 @@ function mergeData(data) {
   });
   // 비어 있던 기본 "근무자 1"은 옮겨온 근무자가 있으면 정리
   if (placeholder && workers.length > 1 && !records.some((r) => r.worker === placeholder.id)) workers = workers.filter((w) => w !== placeholder);
+  mergePayrollCutoffs(data.payrollCutoffs);
   saveWorkers(); saveSites(); saveRecords();
   return { added, kept };
 }
@@ -1213,7 +1304,7 @@ async function closeWithSaveCheck(id) {
 function verifySaved() {
   if (viewMode) return true;
   try {
-    const pairs = [[RECORDS_KEY, records], [WORKERS_KEY, workers], [SITES_KEY, sites]];
+    const pairs = [[RECORDS_KEY, records], [WORKERS_KEY, workers], [SITES_KEY, sites], [PAYROLL_CUTOFFS_KEY, payrollCutoffs]];
     pairs.forEach(([key, value]) => { const json = JSON.stringify(value); if (localStorage.getItem(key) !== json) { localStorage.setItem(key, json); markSaved(); } });
     return pairs.every(([key, value]) => localStorage.getItem(key) === JSON.stringify(value));
   } catch {

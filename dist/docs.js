@@ -2,12 +2,16 @@
 let docState = { worker: null, ym: null };
 const ymLabel = (ym) => `${ym.slice(0, 4)}년 ${Number(ym.slice(5, 7))}월`;
 const lastDayOf = (ym) => new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0).getDate();
-const signKey = (wid, ym, role) => `${wid}|${ym}|${role}`;
+const signKey = (wid, ym, role) => {
+  const period = payrollPeriod(ym);
+  const normal = period.start === ym + "-01" && period.end === monthEnd(ym);
+  return normal ? `${wid}|${ym}|${role}` : `${wid}|${ym}|${period.start}|${period.end}|${role}`;
+};
 const weekdayShort = (dateStr) => new Intl.DateTimeFormat("ko-KR", { weekday: "short" }).format(new Date(`${dateStr}T00:00:00`));
 
 function statementData(wid, ym) {
   const w = workerById(wid);
-  const list = records.filter((r) => r.worker === wid && r.date.startsWith(ym)).sort((a, b) => a.date.localeCompare(b.date));
+  const list = getPayrollRecords(ym, wid).slice().sort((a, b) => a.date.localeCompare(b.date));
   const work = list.reduce((s, r) => s + r.work, 0);
   const ot = list.reduce((s, r) => s + (r.ot || 0), 0);
   const gross = list.reduce((s, r) => s + payOf(r), 0);
@@ -19,13 +23,13 @@ function statementHtml(wid, ym) {
   const sign = (role) => signs[signKey(wid, ym, role)]?.img;
   const issued = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long", day: "numeric" }).format(new Date());
   const rows = d.list.map((r) => `<tr>
-      <td>${Number(r.date.slice(8))}일</td><td>${weekdayShort(r.date)}</td><td class="l">${escapeHtml(r.site)}</td>
+      <td>${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8))}</td><td>${weekdayShort(r.date)}</td><td class="l">${escapeHtml(r.site)}</td>
       <td>${r.in ? `${r.in}~${r.out || ""}` : ""}</td><td>${r.work.toFixed(1)}</td><td>${r.ot ? r.ot : ""}</td><td class="r">${formatNum(payOf(r))}</td></tr>`).join("")
-    || `<tr><td colspan="7">이 달에 입력된 기록이 없습니다.</td></tr>`;
+    || `<tr><td colspan="7">이 정산 기간에 입력된 기록이 없습니다.</td></tr>`;
   return `<div class="stmt">
     <h1>노임명세서 겸 출역확인서</h1>
     <table class="meta">
-      <tr><th>성명</th><td>${escapeHtml(d.w.name)}</td><th>기간</th><td>${ymLabel(ym)} 1일 ~ ${lastDayOf(ym)}일</td></tr>
+      <tr><th>성명</th><td>${escapeHtml(d.w.name)}</td><th>기간</th><td>${payrollRangeText(payrollPeriod(ym))}</td></tr>
       <tr><th>소속</th><td>${escapeHtml(profile.company || "")}</td><th>현장</th><td>${escapeHtml(d.sites.join(", "))}</td></tr>
       <tr><th>노임 단가</th><td>1공수 ${formatWon(d.w.rate)}</td><th>잔업 단가</th><td>1시간 ${formatWon(d.w.otRate)}</td></tr>
     </table>

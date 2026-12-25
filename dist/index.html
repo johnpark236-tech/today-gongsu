@@ -16,7 +16,7 @@
     <link rel="manifest" href="./manifest.webmanifest?v=4" />
     <link rel="icon" type="image/svg+xml" href="./icons/app-icon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
-    <link rel="stylesheet" href="./styles.css?v=17" />
+    <link rel="stylesheet" href="./styles.css?v=18" />
   </head>
   <body class="locked">
     <section class="auth-screen" id="authScreen" aria-labelledby="authTitle">
@@ -71,6 +71,7 @@
               <p class="eyebrow" id="summaryLabel">이번 달 예상 급여</p>
               <h1 id="summary-title"><span id="salaryTotal">0</span><small>원</small></h1>
               <p class="net-line" id="netLine"></p>
+              <button type="button" class="summary-period" id="summaryPeriod" aria-label="급여 정산 기간 설정">정산 기간</button>
             </div>
             <div class="summary-side">
               <button class="privacy-button" id="privacyButton" type="button" aria-label="금액 숨기기">
@@ -418,9 +419,9 @@
 
     <input type="file" id="backupFile" accept="application/json,.json" hidden />
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="./app.js?v=17"></script>
-    <script src="./sync.js?v=17"></script>
-    <script src="./docs.js?v=16"></script>
+    <script src="./app.js?v=18"></script>
+    <script src="./sync.js?v=18"></script>
+    <script src="./docs.js?v=18"></script>
     <script src="./clock.js?v=16"></script>
   </body>
 </html>

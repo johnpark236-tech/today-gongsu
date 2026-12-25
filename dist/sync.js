@@ -43,7 +43,7 @@ function buildCloudDoc() {
   const byKey = (fn) => (a, b) => fn(a).localeCompare(fn(b));
   return {
     app: "maeil-gongsu", v: 2, rate: dailyRate,
-    profile,
+    profile, payrollCutoffs,
     workers: workers.slice().sort(byKey(workerKey)),
     sites: sites.slice().sort(byKey(siteKey)),
     records: records.slice().sort(byKey(recKey)),
@@ -92,6 +92,7 @@ function mergeInto(remote) {
   const shareList = mergeKeyed(Object.entries(shares).map(([k, v]) => ({ k, ...v })), Object.entries(remote.shares || {}).map(([k, v]) => ({ k, ...v })), (x) => `h:${x.k}`, del);
   shares = Object.fromEntries(shareList.map(({ k, ...v }) => [k, v]));
   if (remote.profile && (remote.profile.u || 0) > (profile.u || 0)) profile = remote.profile;
+  mergePayrollCutoffs(remote.payrollCutoffs);
   records.forEach((r) => { r.work = Number(r.work); r.ot = Number(r.ot) || 0; if (!workers.some((w) => w.id === r.worker)) r.worker = workers[0].id; });
   workers.forEach((w) => { if (w.otRate == null) w.otRate = defaultOtRate(w.rate); });
   // 합친 결과를 그대로 저장 (변경 시각은 건드리지 않음)
@@ -353,7 +354,7 @@ function shareDoc(workerId) {
   const w = workerById(workerId);
   const mine = records.filter((r) => r.worker === workerId).sort((a, b) => a.date.localeCompare(b.date));
   const mySigns = Object.fromEntries(Object.entries(signs).filter(([k]) => k.startsWith(`${workerId}|`)));
-  return { app: "maeil-gongsu-share", v: 1, company: profile.company || "", boss: profile.boss || "", worker: { id: w.id, name: w.name, rate: w.rate, otRate: w.otRate }, records: mine, signs: mySigns };
+  return { app: "maeil-gongsu-share", v: 1, company: profile.company || "", boss: profile.boss || "", worker: { id: w.id, name: w.name, rate: w.rate, otRate: w.otRate }, records: mine, signs: mySigns, payrollCutoffs };
 }
 const shareLink = (s) => `${APP_URL}?share=${s.provider === "drive" ? "d" : "g"}.${s.id}`;
 async function publishShares(be) {
@@ -427,6 +428,7 @@ function applyShareDoc(doc) {
   sites = [...new Set(records.map((r) => r.site).filter(Boolean))].map((name) => ({ name, area: "" }));
   signs = doc.signs || {};
   profile = { company: doc.company, boss: doc.boss };
+  payrollCutoffs = normalizePayrollCutoffs(doc.payrollCutoffs);
   currentWorker = doc.worker.id;
   viewInfo = { name: doc.worker.name, at: doc.at, boss: doc.boss, company: doc.company };
 }
